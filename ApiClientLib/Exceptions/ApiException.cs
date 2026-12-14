@@ -1,4 +1,4 @@
-namespace IKP.Client.Api.Exceptions;
+﻿namespace IKP.Client.Api.Exceptions;
 
 /// <summary>
 /// Reports an error of the server or of the transport.

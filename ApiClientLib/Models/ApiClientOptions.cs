@@ -1,4 +1,4 @@
-namespace IKP.Client.Api.Models;
+﻿namespace IKP.Client.Api.Models;
 
 /// <summary>
 /// Configures the connection to the server of the application.

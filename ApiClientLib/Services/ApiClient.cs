@@ -1,4 +1,5 @@
 using IKP.Client.Api.Exceptions;
+using IKP.Client.Api.Interfaces;
 using IKP.Client.Api.Models;
 using IKP.Client.Api.Models.Requests;
 using IKP.Client.Api.Models.Responses;
