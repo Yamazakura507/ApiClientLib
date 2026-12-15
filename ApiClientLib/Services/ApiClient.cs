@@ -108,6 +108,38 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     }
 
     /// <summary>
+    /// Sends a PUT request with a JSON body and waits only for the successful status of the server.
+    /// </summary>
+    /// <typeparam name="TRequest">Type of the request.</typeparam>
+    /// <param name="path">The path of the resource.</param>
+    /// <param name="body">The body of the request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task PutAsync<TRequest>(string path, TRequest body, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body, options: SerializerOptions) },
+            cancellationToken).ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a POST request with a JSON body and waits only for the successful status of the server.
+    /// </summary>
+    /// <typeparam name="TRequest">Type of the request.</typeparam>
+    /// <param name="path">The path of the resource.</param>
+    /// <param name="body">The body of the request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task PostAsync<TRequest>(string path, TRequest body, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: SerializerOptions) },
+            cancellationToken).ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Sends a DELETE request.
     /// </summary>
     /// <param name="path">The path of the resource.</param>
