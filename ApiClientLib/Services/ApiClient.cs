@@ -53,7 +53,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task<TResponse> GetAsync<TResponse>(string path, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = 
-            await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, path), cancellationToken).ConfigureAwait(false);
+            await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, BuildUri(path)), cancellationToken).ConfigureAwait(false);
 
         return await ReadAsync<TResponse>(response, cancellationToken).ConfigureAwait(false);
     }
@@ -70,7 +70,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task<TResponse> PostAsync<TRequest, TResponse>(string path, TRequest body, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: SerializerOptions) },
+            () => new HttpRequestMessage(HttpMethod.Post, BuildUri(path)) { Content = JsonContent.Create(body, options: SerializerOptions) },
             cancellationToken).ConfigureAwait(false);
 
         return await ReadAsync<TResponse>(response, cancellationToken).ConfigureAwait(false);
@@ -84,7 +84,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task PostAsync(string path, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = 
-            await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, path), cancellationToken).ConfigureAwait(false);
+            await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, BuildUri(path)), cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
@@ -101,7 +101,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task<TResponse> PutAsync<TRequest, TResponse>(string path, TRequest body, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body, options: SerializerOptions) },
+            () => new HttpRequestMessage(HttpMethod.Put, BuildUri(path)) { Content = JsonContent.Create(body, options: SerializerOptions) },
             cancellationToken).ConfigureAwait(false);
 
         return await ReadAsync<TResponse>(response, cancellationToken).ConfigureAwait(false);
@@ -117,7 +117,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task PutAsync<TRequest>(string path, TRequest body, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body, options: SerializerOptions) },
+            () => new HttpRequestMessage(HttpMethod.Put, BuildUri(path)) { Content = JsonContent.Create(body, options: SerializerOptions) },
             cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
@@ -133,7 +133,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task PostAsync<TRequest>(string path, TRequest body, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: SerializerOptions) },
+            () => new HttpRequestMessage(HttpMethod.Post, BuildUri(path)) { Content = JsonContent.Create(body, options: SerializerOptions) },
             cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
@@ -147,7 +147,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task DeleteAsync(string path, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = 
-            await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, path), cancellationToken).ConfigureAwait(false);
+            await SendAsync(() => new HttpRequestMessage(HttpMethod.Delete, BuildUri(path)), cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
@@ -161,13 +161,48 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     public async Task<(byte[] Content, string ContentType)> DownloadAsync(string path, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = 
-            await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, path), cancellationToken).ConfigureAwait(false);
+            await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, BuildUri(path)), cancellationToken).ConfigureAwait(false);
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
         byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
 
         return (content, response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream");
+    }
+
+    /// <summary>
+    /// Downloads the content of a resource into the file without keeping it in memory.
+    /// </summary>
+    /// <param name="path">The path of the resource, for example <c>api/clients/HR_BASE/download</c>.</param>
+    /// <param name="filePath">The path of the downloaded file.</param>
+    /// <param name="progress">The progress of the download in the range from 0 to 1.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The task of the download.</returns>
+    public async Task DownloadToFileAsync(string path, string filePath, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response =
+            await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, BuildUri(path)), cancellationToken).ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        long? length = response.Content.Headers.ContentLength;
+
+        await using Stream input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using FileStream output = new(filePath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+        byte[] buffer = new byte[81920];
+
+        long total = 0;
+        int read;
+
+        while ((read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+
+            total += read;
+
+            progress?.Report(length is > 0 ? (double)total / length.Value : 0);
+        }
     }
 
     /// <summary>
@@ -246,7 +281,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
 
         try
         {
-            using HttpRequestMessage request = new(HttpMethod.Post, "api/auth/refresh")
+            using HttpRequestMessage request = new(HttpMethod.Post, BuildUri("api/auth/refresh"))
             {
                 Content = JsonContent.Create(new AuthRefreshRequest { RefreshToken = refreshToken }, options: SerializerOptions)
             };
@@ -285,6 +320,26 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
         TResponse? result = await response.Content.ReadFromJsonAsync<TResponse>(SerializerOptions, cancellationToken).ConfigureAwait(false);
 
         return result ?? throw new ApiException((int)response.StatusCode, "EMPTY_RESPONSE", "The server returned an empty answer.");
+    }
+
+    /// <summary>
+    /// Builds the address of the resource from the address of the server and the path of the resource.
+    /// </summary>
+    /// <param name="path">The path of the resource.</param>
+    /// <returns>The absolute address of the resource.</returns>
+    /// <remarks>
+    /// The address of the server is read at every request, so the user can change the server
+    /// of the client without the restart of the application.
+    /// </remarks>
+    private Uri BuildUri(string path)
+    {
+        string baseAddress = options.BaseAddress?.Trim() ?? string.Empty;
+
+        if (baseAddress.Length == 0) throw new InvalidOperationException("The address of the server is not configured.");
+
+        if (!baseAddress.EndsWith('/')) baseAddress += "/";
+
+        return new Uri(new Uri(baseAddress, UriKind.Absolute), path.TrimStart('/'));
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
