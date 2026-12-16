@@ -18,6 +18,20 @@ public sealed class ApiException : Exception
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="ApiException"/> class with an underlying exception.
+    /// </summary>
+    /// <param name="statusCode">The HTTP status code of the answer.</param>
+    /// <param name="code">The machine-readable code of the error.</param>
+    /// <param name="message">The message of the error.</param>
+    /// <param name="innerException">The exception that caused the API error.</param>
+    public ApiException(int statusCode, string code, string message, Exception innerException)
+        : base(message, innerException)
+    {
+        StatusCode = statusCode;
+        Code = code;
+    }
+
+    /// <summary>
     /// Gets the HTTP status code of the answer.
     /// </summary>
     public int StatusCode { get; }

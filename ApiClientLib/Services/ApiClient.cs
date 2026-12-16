@@ -36,12 +36,26 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     /// </summary>
     /// <param name="accessToken">The access token.</param>
     /// <param name="refreshToken">The refresh token.</param>
+    [Obsolete("Use SaveTokensAsync to avoid blocking asynchronous token stores.")]
     public void SaveTokens(string accessToken, string refreshToken) => tokenStore.Save(accessToken, refreshToken);
+
+    /// <summary>
+    /// Stores the tokens of the signed-in user asynchronously.
+    /// </summary>
+    public Task SaveTokensAsync(string accessToken, string refreshToken, CancellationToken cancellationToken = default) =>
+        tokenStore.SaveAsync(accessToken, refreshToken, cancellationToken);
 
     /// <summary>
     /// Removes the tokens of the signed-in user.
     /// </summary>
+    [Obsolete("Use ClearTokensAsync to avoid blocking asynchronous token stores.")]
     public void ClearTokens() => tokenStore.Clear();
+
+    /// <summary>
+    /// Removes the tokens of the signed-in user asynchronously.
+    /// </summary>
+    public Task ClearTokensAsync(CancellationToken cancellationToken = default) =>
+        tokenStore.ClearAsync(cancellationToken);
 
     /// <summary>
     /// Sends a GET request and reads the answer.
@@ -247,7 +261,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
 
         if (!await TryRefreshAsync(cancellationToken).ConfigureAwait(false))
         {
-            tokenStore.Clear();
+            await tokenStore.ClearAsync(cancellationToken).ConfigureAwait(false);
 
             throw new ApiException((int)HttpStatusCode.Unauthorized, "TOKEN_EXPIRED", "The session of the user has expired.");
         }
@@ -259,21 +273,21 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     {
         using HttpRequestMessage request = factory();
 
-        string? accessToken = tokenStore.GetAccessToken();
+        string? accessToken = await tokenStore.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(accessToken))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         }
 
-        request.Headers.UserAgent.ParseAdd($"{options.ClientName}/{options.ClientVersion}");
+        request.Headers.UserAgent.ParseAdd($"{Options.ClientName}/{Options.ClientVersion}");
 
         return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> TryRefreshAsync(CancellationToken cancellationToken)
     {
-        string? refreshToken = tokenStore.GetRefreshToken();
+        string? refreshToken = await tokenStore.GetRefreshTokenAsync(cancellationToken).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(refreshToken)) return false;
 
@@ -299,7 +313,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
 
             if (tokens is null || string.IsNullOrWhiteSpace(tokens.AccessToken)) return false;
 
-            tokenStore.Save(tokens.AccessToken, tokens.RefreshToken);
+            await tokenStore.SaveAsync(tokens.AccessToken, tokens.RefreshToken, cancellationToken).ConfigureAwait(false);
 
             return true;
         }
@@ -317,9 +331,28 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     {
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-        TResponse? result = await response.Content.ReadFromJsonAsync<TResponse>(SerializerOptions, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            TResponse? result = await response.Content
+                .ReadFromJsonAsync<TResponse>(SerializerOptions, cancellationToken)
+                .ConfigureAwait(false);
 
-        return result ?? throw new ApiException((int)response.StatusCode, "EMPTY_RESPONSE", "The server returned an empty answer.");
+            return result ?? throw new ApiException(
+                (int)response.StatusCode,
+                "EMPTY_RESPONSE",
+                "The server returned an empty answer.");
+        }
+        catch (JsonException exception)
+        {
+            string path = exception.Path ?? "the response";
+            string message = $"The server returned data that does not match the client contract at '{path}'.";
+
+            throw new ApiException(
+                (int)response.StatusCode,
+                "INVALID_RESPONSE",
+                message,
+                exception);
+        }
     }
 
     /// <summary>
@@ -333,7 +366,7 @@ public sealed class ApiClient(HttpClient httpClient, IApiTokenStore tokenStore, 
     /// </remarks>
     private Uri BuildUri(string path)
     {
-        string baseAddress = options.BaseAddress?.Trim() ?? string.Empty;
+        string baseAddress = Options.BaseAddress?.Trim() ?? string.Empty;
 
         if (baseAddress.Length == 0) throw new InvalidOperationException("The address of the server is not configured.");
 

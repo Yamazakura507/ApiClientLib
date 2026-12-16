@@ -20,7 +20,7 @@ public sealed class AuthApi(ApiClient client)
         AuthTokenResponse tokens = 
             await client.PostAsync<AuthLoginRequest, AuthTokenResponse>("api/auth/login", request, cancellationToken).ConfigureAwait(false);
 
-        client.SaveTokens(tokens.AccessToken, tokens.RefreshToken);
+        await client.SaveTokensAsync(tokens.AccessToken, tokens.RefreshToken, cancellationToken).ConfigureAwait(false);
 
         return tokens;
     }
@@ -45,7 +45,7 @@ public sealed class AuthApi(ApiClient client)
         }
         finally
         {
-            client.ClearTokens();
+            await client.ClearTokensAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 }
